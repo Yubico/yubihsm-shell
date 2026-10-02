@@ -45,7 +45,10 @@ mkdir -p $LICENSE_DIR
 cp $SOURCE_DIR/LICENSE $LICENSE_DIR/yubihsm-shell
 cp $BREW_LIB/openssl@3.5/LICENSE.txt $LICENSE_DIR/openssl
 cp $BREW_LIB/libusb/COPYING $LICENSE_DIR/libusb
-cp $BREW_LIB/zlib/LICENSE $LICENSE_DIR/zlib
+OPENSSL_PREFIX="$(brew --prefix openssl@3)"
+cp $OPENSSL_PREFIX/LICENSE.txt $LICENSE_DIR/openssl
+ZLIB_PREFIX="$(brew --prefix zlib)"
+cp $ZLIB_PREFIX/LICENSE $LICENSE_DIR/zlib
 
 
 ## Copy third party libraries and headers included in the release
@@ -53,7 +56,7 @@ cd $OUTPUT/$CMAKE_INSTALL_PREFIX
 cp -r $BREW_LIB/openssl@3.5/include/openssl include/
 cp $BREW_LIB/openssl@3.5/lib/libcrypto.3.dylib lib/
 cp $BREW_LIB/libusb/lib/libusb-1.0.0.dylib lib/
-cp $BREW_LIB/zlib/lib/libz.1.dylib lib/
+cp $ZLIB_PREFIX/lib/libz.1.dylib lib/
 
 ## Fix file permissions of the third party libraries
 chmod +w $OUTPUT/$CMAKE_INSTALL_PREFIX/lib/libcrypto.3.dylib
