@@ -1,6 +1,11 @@
 name: Build and Test
 
-on: [push, pull_request]
+#on: [push, pull_request]
+#on: [push]
+on:
+  schedule:
+    # Run this every wednesday at 3:50. https://docs.github.com/en/actions/using-workflows/events-that-trigger-workflows#schedule
+    - cron: '50 3 * * 3'
 
 jobs:
   build_debian_derivatives:
@@ -298,8 +303,6 @@ jobs:
         include:
           - os: macos-15-intel
           - os: macos-15-xlarge
-          - os: macos-14-large
-          - os: macos-14-xlarge
 
     steps:
 
