@@ -185,4 +185,3 @@ jobs:
           mkdir build; cd build
           cmake -A $env:ARCH_CMAKE -DVERBOSE_CMAKE=ON -DENABLE_CERT_COMPRESS=OFF -DBUILD_ONLY_LIB=ON -DENABLE_STATIC=ON ..
           cmake --build .
-
