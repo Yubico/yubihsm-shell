@@ -60,7 +60,7 @@ else
     cp $VCPKG_PATH/packages/openssl_x64-windows/bin/libcrypto-3-x64.dll .
     cp $VCPKG_PATH/packages/getopt-win32_x64-windows/bin/getopt.dll .
 }
-cp $VCPKG_PATH/packages/zlib_$ARCH-windows/bin/z.dll .
+cp $VCPKG_PATH/packages/zlib_$ARCH-windows/bin/libz.dll .
 
 # Create missing directories
 Remove-Item -Path $LICENSES_DIR -Force -Recurse -ErrorAction SilentlyContinue
