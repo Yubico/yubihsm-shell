@@ -6419,16 +6419,19 @@ static const char *find_authkey_file(uint16_t key_id) {
   return NULL;
 }
 
-// Loads an EC P256 private key from a password-protected PEM file, as
-// configured via the 'authkey-file' directive, and returns its raw private
-// scalar. `password` need not be NUL-terminated.
+// Loads an EC P256 private key from a PEM file, as configured via the
+// 'authkey-file' directive, and returns its raw private scalar. `password` need
+// not be NUL-terminated and is only used if the file is encrypted. An empty
+// password therefore only works for a file that is not password protected.
 static bool load_ec_p256_privkey_from_file(const char *path,
                                            const uint8_t *password,
                                            CK_ULONG password_len,
                                            uint8_t *privkey,
                                            size_t privkey_len) {
   char pass_cstr[YUBIHSM_PKCS11_MAX_PIN_LEN + 1] = {0};
-  memcpy(pass_cstr, password, password_len);
+  if (password_len > 0) {
+    memcpy(pass_cstr, password, password_len);
+  }
 
   BIO *bio = BIO_new_file(path, "r");
   if (bio == NULL) {
@@ -6498,7 +6501,7 @@ CK_DEFINE_FUNCTION(CK_RV, C_LoginUser)
     return CKR_USER_TYPE_INVALID;
   }
 
-  if (pPin == NULL) {
+  if (pPin == NULL && ulPinLen != 0) {
     DBG_ERR("Invalid argument pPin");
     return CKR_ARGUMENTS_BAD;
   }
@@ -6508,8 +6511,14 @@ CK_DEFINE_FUNCTION(CK_RV, C_LoginUser)
     return CKR_ARGUMENTS_BAD;
   }
 
-  if (ulPinLen < YUBIHSM_PKCS11_MIN_PIN_LEN ||
-      ulPinLen > YUBIHSM_PKCS11_MAX_PIN_LEN) {
+  // An asymmetric authentication with only a key ID ("@<key ID>") is allowed
+  // to have an empty PIN: it refers to an unencrypted authkey-file. Whether
+  // such a file is configured for the key ID is checked below.
+  bool empty_pin_allowed =
+    ulPinLen == 0 && ulUsernameLen > 0 && *pUsername == '@';
+
+  if (!empty_pin_allowed && (ulPinLen < YUBIHSM_PKCS11_MIN_PIN_LEN ||
+                             ulPinLen > YUBIHSM_PKCS11_MAX_PIN_LEN)) {
     DBG_ERR("Wrong PIN length, must be [%u, %u] got %lu",
             YUBIHSM_PKCS11_MIN_PIN_LEN, YUBIHSM_PKCS11_MAX_PIN_LEN, ulPinLen);
     return CKR_ARGUMENTS_BAD;
@@ -6612,6 +6621,13 @@ CK_DEFINE_FUNCTION(CK_RV, C_LoginUser)
     size_t pk_sd_len = sizeof(pk_sd);
 
     const char *authkey_file = find_authkey_file(key_id);
+    if (authkey_file == NULL && ulPinLen == 0) {
+      DBG_ERR("Empty PIN is only allowed for a key ID with a configured "
+              "authkey-file");
+      rv = CKR_ARGUMENTS_BAD;
+      goto c_l_out;
+    }
+
     if (authkey_file != NULL) {
       if (load_ec_p256_privkey_from_file(authkey_file, pPin, ulPinLen, sk_oce,
                                          sizeof(sk_oce)) == false) {
