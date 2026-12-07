@@ -6591,6 +6591,9 @@ CK_DEFINE_FUNCTION(CK_RV, C_LoginUser)
 
   yh_rc yrc = YHR_SUCCESS;
 
+  // Private key for asymmetric authentication, wiped at c_l_out on every path
+  uint8_t sk_oce[YH_EC_P256_PRIVKEY_LEN] = {0};
+
   if (prefix == '#') { // YubiKey authentication
     if (ulLabelLen > YKHSMAUTH_MAX_LABEL_LEN) {
       DBG_ERR("Credential label too long");
@@ -6615,7 +6618,6 @@ CK_DEFINE_FUNCTION(CK_RV, C_LoginUser)
     }
   } else if (prefix == '@') { // Asymmetric authentication
 
-    uint8_t sk_oce[YH_EC_P256_PRIVKEY_LEN] = {0};
     uint8_t pk_oce[YH_EC_P256_PUBKEY_LEN] = {0};
     uint8_t pk_sd[YH_EC_P256_PUBKEY_LEN] = {0};
     size_t pk_sd_len = sizeof(pk_sd);
@@ -6648,14 +6650,12 @@ CK_DEFINE_FUNCTION(CK_RV, C_LoginUser)
     yrc = yh_util_get_device_pubkey(session->slot->connector, pk_sd, &pk_sd_len,
                                     NULL);
     if (yrc != YHR_SUCCESS) {
-      insecure_memzero(sk_oce, sizeof(sk_oce));
       DBG_ERR("Failed to get device public key: %s", yh_strerror(yrc));
       rv = yrc_to_rv(yrc);
       goto c_l_out;
     }
 
     if (pk_sd_len != YH_EC_P256_PUBKEY_LEN) {
-      insecure_memzero(sk_oce, sizeof(sk_oce));
       DBG_ERR("Invalid device public key");
       rv = CKR_DATA_LEN_RANGE;
       goto c_l_out;
@@ -6671,7 +6671,6 @@ CK_DEFINE_FUNCTION(CK_RV, C_LoginUser)
     }
 
     if (g_ctx.device_pubkeys.length > 0 && hits == 0) {
-      insecure_memzero(sk_oce, sizeof(sk_oce));
       DBG_ERR("Failed to validate device public key");
       rv = CKR_DATA_LEN_RANGE;
       goto c_l_out;
@@ -6680,7 +6679,6 @@ CK_DEFINE_FUNCTION(CK_RV, C_LoginUser)
     yrc = yh_create_session_asym(session->slot->connector, key_id, sk_oce,
                                  sizeof(sk_oce), pk_sd, pk_sd_len,
                                  &session->slot->device_session);
-    insecure_memzero(sk_oce, sizeof(sk_oce));
     if (yrc != YHR_SUCCESS) {
       DBG_ERR("Failed to create asymmetric session: %s", yh_strerror(yrc));
       if (yrc == YHR_SESSION_AUTHENTICATION_FAILED) {
@@ -6736,6 +6734,7 @@ CK_DEFINE_FUNCTION(CK_RV, C_LoginUser)
 
 c_l_out:
 
+  insecure_memzero(sk_oce, sizeof(sk_oce));
   release_session(&g_ctx, session);
 
   return rv;
