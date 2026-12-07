@@ -62,7 +62,6 @@ function Test {
     if ($LASTEXITCODE -ne 0) {
         echo "$Exe $Arguments"
         echo $output
-        Cleanup
         exit 1
     }
     echo "$Description ... OK!"
@@ -79,19 +78,15 @@ function TestFail {
     if ($LASTEXITCODE -eq 0) {
         echo "$Exe $Arguments"
         echo $output
-        Cleanup
         exit 1
     }
     echo "$Description ... OK!"
 }
 
-function Cleanup {
-    Remove-Item Env:\YUBIHSM_PKCS11_CONF -ErrorAction SilentlyContinue
-    foreach ($id in @($AUTHKEY_ID, $DERIVED_AUTHKEY_ID, $NOPASS_AUTHKEY_ID)) {
-        & $SHELL_BIN -C $CONNECTOR -p password -a delete-object -i $id -t authentication-key > $null 2>&1
-    }
-    Remove-Item -Path $PLAIN_KEY, $ENC_KEY, $PUBKEY, $DERIVED_PASSWORD_FILE, $PKCS11_CONF -ErrorAction SilentlyContinue
-}
+$TEST_DIR = "pkcs11_test_dir"
+Remove-Item -Path "$TEST_DIR" -Recurse -ErrorAction SilentlyContinue
+New-Item $TEST_DIR -type Directory -Force
+cd $TEST_DIR
 
 echo "****************************************************"
 echo "     PKCS11 asymmetric authentication using a file"
@@ -103,15 +98,15 @@ Test "   Encrypt private key with a password" "openssl.exe" @("ec", "-in", $PLAI
 Test "   Extract public key" "openssl.exe" @("ec", "-in", $PLAIN_KEY, "-pubout", "-out", $PUBKEY)
 
 # Import the public key as an asymmetric authentication key
-Test "   Import public key as asymmetric authentication key 0x$AUTHKEY_ID" $SHELL_BIN @("-C", $CONNECTOR, "-p", "password", "-a", "put-authentication-key-asym", "-i", $AUTHKEY_ID, "-l", "authkey_file", "-d", "1", "-c", "all", "--delegated", "all", "--in", $PUBKEY)
+Test "   Import public key as asymmetric authentication key 0x$AUTHKEY_ID" $SHELL_BIN @("-C", $CONNECTOR, "-p", "password", "-a", "put-authentication-key-asym", "-i", $AUTHKEY_ID, "-l", "authkey_file", "-d", "1", "-c", "none", "--delegated", "none", "--in", $PUBKEY)
 Test "   Get info for the asymmetric authentication key" $SHELL_BIN @("-C", $CONNECTOR, "-p", "password", "-a", "get-object-info", "-i", $AUTHKEY_ID, "-t", "authentication-key")
 
 # Import the same public key again under another ID. It is used with authkey_file_privkey_plain.pem, the unencrypted private key
-Test "   Import public key as asymmetric authentication key 0x$NOPASS_AUTHKEY_ID" $SHELL_BIN @("-C", $CONNECTOR, "-p", "password", "-a", "put-authentication-key-asym", "-i", $NOPASS_AUTHKEY_ID, "-l", "authkey_nopass", "-d", "1", "-c", "all", "--delegated", "all", "--in", $PUBKEY)
+Test "   Import public key as asymmetric authentication key 0x$NOPASS_AUTHKEY_ID" $SHELL_BIN @("-C", $CONNECTOR, "-p", "password", "-a", "put-authentication-key-asym", "-i", $NOPASS_AUTHKEY_ID, "-l", "authkey_nopass", "-d", "1", "-c", "none", "--delegated", "none", "--in", $PUBKEY)
 
 # Import the public key derived from a password as an asymmetric authentication key
 WriteFile $DERIVED_PASSWORD_FILE $DERIVED_AUTHKEY_PASSWORD
-Test "   Import derived public key as asymmetric authentication key 0x$DERIVED_AUTHKEY_ID" $SHELL_BIN @("-C", $CONNECTOR, "-p", "password", "-a", "put-authentication-key-asym", "-i", $DERIVED_AUTHKEY_ID, "-l", "authkey_derived", "-d", "1", "-c", "all", "--delegated", "all", "--informat", "password", "--in", $DERIVED_PASSWORD_FILE)
+Test "   Import derived public key as asymmetric authentication key 0x$DERIVED_AUTHKEY_ID" $SHELL_BIN @("-C", $CONNECTOR, "-p", "password", "-a", "put-authentication-key-asym", "-i", $DERIVED_AUTHKEY_ID, "-l", "authkey_derived", "-d", "1", "-c", "none", "--delegated", "none", "--informat", "password", "--in", $DERIVED_PASSWORD_FILE)
 
 # Create the PKCS11 configuration file. Forward slashes are used in the paths of the key files
 $ENC_KEY_CFG = $ENC_KEY.Replace("\", "/")
@@ -123,12 +118,11 @@ echo "   Create PKCS11 configuration file ... OK!"
 # Authenticate through the PKCS11 module using the key in the file. The PIN is "@<key ID><password>"
 Test "   List objects using the authentication key from file" "pkcs11-tool.exe" @("--module", $MODULE, "--login", "--pin", "@$AUTHKEY_ID$AUTHKEY_PASSWORD", "--list-objects")
 
-# A wrong password must not be able to decrypt the key file
-TestFail "   Login with wrong password fails" "pkcs11-tool.exe" @("--module", $MODULE, "--login", "--pin", "@${AUTHKEY_ID}wrongpassword", "--list-objects")
-
 # The key file is not encrypted, so only the key ID is needed as PIN
 Test "   List objects using the unprotected authentication key from file" "pkcs11-tool.exe" @("--module", $MODULE, "--login", "--pin", "@$NOPASS_AUTHKEY_ID", "--list-objects")
 
+# A wrong password must not be able to decrypt the key file
+TestFail "   Login with wrong password fails" "pkcs11-tool.exe" @("--module", $MODULE, "--login", "--pin", "@${AUTHKEY_ID}wrongpassword", "--list-objects")
 # Only the key ID is not enough for an encrypted key file or for a derived key
 TestFail "   Login with only the key ID fails for a password protected key file" "pkcs11-tool.exe" @("--module", $MODULE, "--login", "--pin", "@$AUTHKEY_ID", "--list-objects")
 TestFail "   Login with only the key ID fails for a derived key" "pkcs11-tool.exe" @("--module", $MODULE, "--login", "--pin", "@$DERIVED_AUTHKEY_ID", "--list-objects")
@@ -136,9 +130,10 @@ TestFail "   Login with only the key ID fails for a derived key" "pkcs11-tool.ex
 # No 'authkey-file' entry for this ID: the private key is derived from the PIN
 Test "   List objects using the derived authentication key" "pkcs11-tool.exe" @("--module", $MODULE, "--login", "--pin", "@$DERIVED_AUTHKEY_ID$DERIVED_AUTHKEY_PASSWORD", "--list-objects")
 
+# Clean up
 Remove-Item Env:\YUBIHSM_PKCS11_CONF -ErrorAction SilentlyContinue
 foreach ($id in @($AUTHKEY_ID, $DERIVED_AUTHKEY_ID, $NOPASS_AUTHKEY_ID)) {
     Test "   Delete asymmetric authentication key $id" $SHELL_BIN @("-C", $CONNECTOR, "-p", "password", "-a", "delete-object", "-i", $id, "-t", "authentication-key")
 }
-
-Cleanup
+cd ..
+Remove-Item -Path "$TEST_DIR" -Recurse -ErrorAction SilentlyContinue

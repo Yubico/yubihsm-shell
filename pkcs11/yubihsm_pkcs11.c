@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+#include <ctype.h>
 #include <stdint.h>
 #include <sys/types.h>
 #include <sys/stat.h>
@@ -384,7 +385,15 @@ CK_DEFINE_FUNCTION(CK_RV, C_Initialize)(CK_VOID_PTR pInitArgs) {
     }
     memcpy(hex_id, entry, 4);
 
-    if (hex_decode(hex_id, (uint8_t *) &id, &id_len) == false ||
+    // hex_decode() uses strtol(), which also accepts e.g. a leading '+' or
+    // whitespace, so make sure that all four characters are hex digits
+    bool hex_digits = true;
+    for (size_t j = 0; j < 4; j++) {
+      hex_digits = hex_digits && isxdigit((unsigned char) hex_id[j]);
+    }
+
+    if (hex_digits == false ||
+        hex_decode(hex_id, (uint8_t *) &id, &id_len) == false ||
         id_len != sizeof(id)) {
       DBG_ERR("Invalid authkey-file key ID '%s'", hex_id);
       rv = CKR_ARGUMENTS_BAD;
@@ -428,6 +437,17 @@ c_i_failure:
   free(args_parsed);
   free(args);
 
+  // Destroying a slot also disconnects its connector, so forget those
+  // connectors here to not disconnect them a second time below
+  if (connector_list) {
+    for (ListItem *item = g_ctx.slots.head; item != NULL; item = item->next) {
+      yubihsm_pkcs11_slot *slot = (yubihsm_pkcs11_slot *) item->data;
+      if (slot->id < args_info.connector_given) {
+        connector_list[slot->id] = NULL;
+      }
+    }
+  }
+
   list_iterate(&g_ctx.slots, destroy_slot_mutex);
   list_destroy(&g_ctx.slots);
   list_destroy(&g_ctx.device_pubkeys);
@@ -435,7 +455,9 @@ c_i_failure:
 
   if (connector_list) {
     for (unsigned int i = 0; i < args_info.connector_given; i++) {
-      yh_disconnect(connector_list[i]);
+      if (connector_list[i] != NULL) {
+        yh_disconnect(connector_list[i]);
+      }
     }
   }
 

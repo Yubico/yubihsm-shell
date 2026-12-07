@@ -754,6 +754,17 @@ jobs:
 
       - name: Test authentication
         working-directory: build/src
+        env:
+          OPENSSL_CONF: ${{ github.workspace }}/openssl/ssl/openssl.cnf
+          OPENSSL_MODULES: ${{ github.workspace }}/openssl/lib/ossl-modules
+          #LD_LIBRARY_PATH: ${{ github.workspace }}/openssl/lib
         run: |
           ./yubihsm-shell --connector "$DEFAULT_CONNECTOR_URL" -a get-device-info
           ./yubihsm-shell --connector "$DEFAULT_CONNECTOR_URL" -p password -a list-objects
+
+      - name: Release the HSM connector
+        if: ${{ always() }}
+        run: |
+          if [ -n "$DEFAULT_CONNECTOR_URL" ]; then
+            curl -fsS --get --data-urlencode "connector=$DEFAULT_CONNECTOR_URL" http://localhost:12345/dispatcher/release
+          fi

@@ -229,8 +229,8 @@ jobs:
           [openssl_init]
           providers = provider_sect
 
-          [strict_fips_init]
-          providers   = provider_sect
+          #[strict_fips_init]
+          #providers   = provider_sect
           alg_section = algorithm_sect
 
           [provider_sect]
