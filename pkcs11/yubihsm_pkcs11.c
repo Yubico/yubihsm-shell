@@ -14,6 +14,8 @@
  * limitations under the License.
  */
 
+#include <ctype.h>
+#include <stdint.h>
 #include <sys/types.h>
 #include <sys/stat.h>
 
@@ -25,6 +27,9 @@
 #include <yubihsm.h>
 
 #include <openssl/rsa.h>
+#include <openssl/bio.h>
+#include <openssl/ec.h>
+#include <openssl/pem.h>
 
 #include "debug_p11.h"
 #include "util_pkcs11.h"
@@ -363,6 +368,57 @@ CK_DEFINE_FUNCTION(CK_RV, C_Initialize)(CK_VOID_PTR pInitArgs) {
     list_append(&g_ctx.device_pubkeys, pk);
   }
 
+  list_create(&g_ctx.authkey_files, sizeof(yubihsm_pkcs11_authkey_file), NULL);
+  for (unsigned int i = 0; i < args_info.authkey_file_given; i++) {
+    const char *entry = args_info.authkey_file_arg[i];
+    size_t entry_len = strlen(entry);
+
+    uint16_t id = 0;
+    size_t id_len = sizeof(id);
+    char hex_id[5] = {0};
+    if (entry_len < 6 || entry[4] != ':') {
+      DBG_ERR("Invalid authkey-file entry '%s', expected "
+              "<4-hex-digit key ID>:<path>",
+              entry);
+      rv = CKR_ARGUMENTS_BAD;
+      goto c_i_failure;
+    }
+    memcpy(hex_id, entry, 4);
+
+    // hex_decode() uses strtol(), which also accepts e.g. a leading '+' or
+    // whitespace, so make sure that all four characters are hex digits
+    bool hex_digits = true;
+    for (size_t j = 0; j < 4; j++) {
+      hex_digits = hex_digits && isxdigit((unsigned char) hex_id[j]);
+    }
+
+    if (hex_digits == false ||
+        hex_decode(hex_id, (uint8_t *) &id, &id_len) == false ||
+        id_len != sizeof(id)) {
+      DBG_ERR("Invalid authkey-file key ID '%s'", hex_id);
+      rv = CKR_ARGUMENTS_BAD;
+      goto c_i_failure;
+    }
+    id = ntohs(id);
+
+    const char *path = entry + 5;
+    size_t path_len = entry_len - 5;
+    if (path_len >= YUBIHSM_PKCS11_AUTHKEY_FILE_PATH_LEN) {
+      DBG_ERR("Invalid authkey-file path for key ID %04x", id);
+      rv = CKR_ARGUMENTS_BAD;
+      goto c_i_failure;
+    }
+
+    yubihsm_pkcs11_authkey_file akf = {0};
+    akf.id = id;
+    memcpy(akf.path, path, path_len);
+    if (list_append(&g_ctx.authkey_files, &akf) == false) {
+        DBG_ERR("Failed to store authkey-file entry");
+        rv = CKR_HOST_MEMORY;
+        goto c_i_failure;
+    }
+  }
+
   cmdline_parser_free(&args_info);
   free(connector_list);
 
@@ -381,13 +437,27 @@ c_i_failure:
   free(args_parsed);
   free(args);
 
+  // Destroying a slot also disconnects its connector, so forget those
+  // connectors here to not disconnect them a second time below
+  if (connector_list) {
+    for (ListItem *item = g_ctx.slots.head; item != NULL; item = item->next) {
+      yubihsm_pkcs11_slot *slot = (yubihsm_pkcs11_slot *) item->data;
+      if (slot->id < args_info.connector_given) {
+        connector_list[slot->id] = NULL;
+      }
+    }
+  }
+
   list_iterate(&g_ctx.slots, destroy_slot_mutex);
   list_destroy(&g_ctx.slots);
   list_destroy(&g_ctx.device_pubkeys);
+  list_destroy(&g_ctx.authkey_files);
 
   if (connector_list) {
     for (unsigned int i = 0; i < args_info.connector_given; i++) {
-      yh_disconnect(connector_list[i]);
+      if (connector_list[i] != NULL) {
+        yh_disconnect(connector_list[i]);
+      }
     }
   }
 
@@ -420,6 +490,7 @@ CK_DEFINE_FUNCTION(CK_RV, C_Finalize)(CK_VOID_PTR pReserved) {
   list_iterate(&g_ctx.slots, destroy_slot_mutex);
   list_destroy(&g_ctx.slots);
   list_destroy(&g_ctx.device_pubkeys);
+  list_destroy(&g_ctx.authkey_files);
 
   if (g_ctx.mutex != NULL) {
     g_ctx.destroy_mutex(g_ctx.mutex);
@@ -6359,6 +6430,79 @@ out:
   return rv;
 }
 
+static const char *find_authkey_file(uint16_t key_id) {
+  for (ListItem *item = g_ctx.authkey_files.head; item != NULL;
+       item = item->next) {
+    yubihsm_pkcs11_authkey_file *akf = (yubihsm_pkcs11_authkey_file *) item->data;
+    if (akf->id == key_id) {
+      return akf->path;
+    }
+  }
+  return NULL;
+}
+
+// Loads an EC P256 private key from a PEM file, as configured via the
+// 'authkey-file' directive, and returns its raw private scalar. `password` need
+// not be NUL-terminated and is only used if the file is encrypted. An empty
+// password therefore only works for a file that is not password protected.
+static bool load_ec_p256_privkey_from_file(const char *path,
+                                           const uint8_t *password,
+                                           CK_ULONG password_len,
+                                           uint8_t *privkey,
+                                           size_t privkey_len) {
+  char pass_cstr[YUBIHSM_PKCS11_MAX_PIN_LEN + 1] = {0};
+  if (password_len > 0) {
+    memcpy(pass_cstr, password, password_len);
+  }
+
+  BIO *bio = BIO_new_file(path, "r");
+  if (bio == NULL) {
+    DBG_ERR("Failed to open authentication key file '%s'", path);
+    insecure_memzero(pass_cstr, sizeof(pass_cstr));
+    return false;
+  }
+
+  EVP_PKEY *pkey = PEM_read_bio_PrivateKey(bio, NULL, NULL, pass_cstr);
+  BIO_free(bio);
+  insecure_memzero(pass_cstr, sizeof(pass_cstr));
+
+  if (pkey == NULL) {
+    DBG_ERR("Failed to read/decrypt private key file '%s'", path);
+    return false;
+  }
+
+  bool ret = false;
+  EC_KEY *ec_key = NULL;
+
+  if (EVP_PKEY_base_id(pkey) != EVP_PKEY_EC) {
+    DBG_ERR("Key in file '%s' is not an EC key", path);
+    goto out;
+  }
+
+  ec_key = EVP_PKEY_get1_EC_KEY(pkey);
+  if (ec_key == NULL) {
+    goto out;
+  }
+
+  if (EC_GROUP_get_curve_name(EC_KEY_get0_group(ec_key)) !=
+      NID_X9_62_prime256v1) {
+    DBG_ERR("Key in file '%s' is not EC P256", path);
+    goto out;
+  }
+
+  if (set_component(privkey, EC_KEY_get0_private_key(ec_key), privkey_len) ==
+      false) {
+    goto out;
+  }
+
+  ret = true;
+
+out:
+  EC_KEY_free(ec_key);
+  EVP_PKEY_free(pkey);
+  return ret;
+}
+
 CK_DEFINE_FUNCTION(CK_RV, C_LoginUser)
 (CK_SESSION_HANDLE hSession, /* the session's handle */
  CK_USER_TYPE userType,      /* the user type */
@@ -6379,7 +6523,7 @@ CK_DEFINE_FUNCTION(CK_RV, C_LoginUser)
     return CKR_USER_TYPE_INVALID;
   }
 
-  if (pPin == NULL) {
+  if (pPin == NULL && ulPinLen != 0) {
     DBG_ERR("Invalid argument pPin");
     return CKR_ARGUMENTS_BAD;
   }
@@ -6389,8 +6533,14 @@ CK_DEFINE_FUNCTION(CK_RV, C_LoginUser)
     return CKR_ARGUMENTS_BAD;
   }
 
-  if (ulPinLen < YUBIHSM_PKCS11_MIN_PIN_LEN ||
-      ulPinLen > YUBIHSM_PKCS11_MAX_PIN_LEN) {
+  // An asymmetric authentication with only a key ID ("@<key ID>") is allowed
+  // to have an empty PIN: it refers to an unencrypted authkey-file. Whether
+  // such a file is configured for the key ID is checked below.
+  bool empty_pin_allowed =
+    ulPinLen == 0 && ulUsernameLen > 0 && *pUsername == '@';
+
+  if (!empty_pin_allowed && (ulPinLen < YUBIHSM_PKCS11_MIN_PIN_LEN ||
+                             ulPinLen > YUBIHSM_PKCS11_MAX_PIN_LEN)) {
     DBG_ERR("Wrong PIN length, must be [%u, %u] got %lu",
             YUBIHSM_PKCS11_MIN_PIN_LEN, YUBIHSM_PKCS11_MAX_PIN_LEN, ulPinLen);
     return CKR_ARGUMENTS_BAD;
@@ -6463,6 +6613,9 @@ CK_DEFINE_FUNCTION(CK_RV, C_LoginUser)
 
   yh_rc yrc = YHR_SUCCESS;
 
+  // Private key for asymmetric authentication, wiped at c_l_out on every path
+  uint8_t sk_oce[YH_EC_P256_PRIVKEY_LEN] = {0};
+
   if (prefix == '#') { // YubiKey authentication
     if (ulLabelLen > YKHSMAUTH_MAX_LABEL_LEN) {
       DBG_ERR("Credential label too long");
@@ -6487,15 +6640,33 @@ CK_DEFINE_FUNCTION(CK_RV, C_LoginUser)
     }
   } else if (prefix == '@') { // Asymmetric authentication
 
-    uint8_t sk_oce[YH_EC_P256_PRIVKEY_LEN], pk_oce[YH_EC_P256_PUBKEY_LEN],
-      pk_sd[YH_EC_P256_PUBKEY_LEN];
+    uint8_t pk_oce[YH_EC_P256_PUBKEY_LEN] = {0};
+    uint8_t pk_sd[YH_EC_P256_PUBKEY_LEN] = {0};
     size_t pk_sd_len = sizeof(pk_sd);
-    yrc = yh_util_derive_ec_p256_key(pPin, ulPinLen, sk_oce, sizeof(sk_oce),
-                                     pk_oce, sizeof(pk_oce));
-    if (yrc != YHR_SUCCESS) {
-      DBG_ERR("Failed to derive asymmetric key: %s", yh_strerror(yrc));
-      rv = yrc_to_rv(yrc);
+
+    const char *authkey_file = find_authkey_file(key_id);
+    if (authkey_file == NULL && ulPinLen == 0) {
+      DBG_ERR("Empty PIN is only allowed for a key ID with a configured "
+              "authkey-file");
+      rv = CKR_ARGUMENTS_BAD;
       goto c_l_out;
+    }
+
+    if (authkey_file != NULL) {
+      if (load_ec_p256_privkey_from_file(authkey_file, pPin, ulPinLen, sk_oce,
+                                         sizeof(sk_oce)) == false) {
+        DBG_ERR("Failed to load asymmetric key from file '%s'", authkey_file);
+        rv = CKR_PIN_INCORRECT;
+        goto c_l_out;
+      }
+    } else {
+      yrc = yh_util_derive_ec_p256_key(pPin, ulPinLen, sk_oce, sizeof(sk_oce),
+                                       pk_oce, sizeof(pk_oce));
+      if (yrc != YHR_SUCCESS) {
+        DBG_ERR("Failed to derive asymmetric key: %s", yh_strerror(yrc));
+        rv = yrc_to_rv(yrc);
+        goto c_l_out;
+      }
     }
 
     yrc = yh_util_get_device_pubkey(session->slot->connector, pk_sd, &pk_sd_len,
@@ -6585,6 +6756,7 @@ CK_DEFINE_FUNCTION(CK_RV, C_LoginUser)
 
 c_l_out:
 
+  insecure_memzero(sk_oce, sizeof(sk_oce));
   release_session(&g_ctx, session);
 
   return rv;

@@ -66,7 +66,7 @@ a logged-in session. There are two ways the credentials can be provided:
 in plaintext or via YubiKey yubihsm-auth, and there are two types of
 credentials: symmetric and asymmetric.
 
-==== Plaintext symmetric credentials
+==== Symmetric credentials
 
 This is the authentication mode for the default admin user available on
 YubiHSM after factory reset. The 'Password' is fed into PBKDF2-HMAC-SHA256
@@ -90,10 +90,18 @@ Where:
 For example, to use the default Authentication Key with ID `1` and password
 `password`, the PKCS#11 PIN would then be `0001password`.
 
-==== Plaintext asymmetric credentials
+==== Asymmetric Authentication
 
 This is an authentication mode available starting from YubiHSM firmware
-v2.3. The 'Password' is fed into PBKDF2-HMAC-SHA256 to derive a NIST
+v2.3. There are two ways to provide the private key: derived from a
+password, described in this section, or read from a PEM file, described in
+<<Asymmetric credentials read from file>>. The key is read from a
+file only for Authentication Key IDs that are configured with the
+`authkey-file` option; for all other IDs it is derived from the password.
+
+===== Derived asymmetric credentials
+
+A 'Password' is fed into PBKDF2-HMAC-SHA256 to derive a
 P-256 private key. This key, alongside the YubiHSM static public key
 (configured via the `device-pubkey` option in `yubihsm_pkcs11.conf`), is
 used to establish a dual ECDH key agreement (SCP11b), from which ephemeral
@@ -116,6 +124,70 @@ Where:
 For example, to use the Authentication Key with ID `63` (decimal) and password
 `DicewareGeneratedPassword`, the PKCS#11 PIN would then be
 `@003fDicewareGeneratedPassword`.
+
+===== Asymmetric credentials read from file
+
+The module can also read the P-256 private key from file. The file is mapped to an Authentication Key ID
+with the `authkey-file` option in `yubihsm_pkcs11.conf`. The corresponding
+public key must be stored on the YubiHSM as an asymmetric authentication key,
+for example with the yubihsm-shell command `put-authentication-key-asym`.
+
+The option has the format `authkey-file=<AuthKeyID>:<path>`, where
+`AuthKeyID` is exactly four hexadecimal digits and `path` is the location of
+the private key file. It can be given several times to configure more than
+one key. For example:
+
+[source, cfg]
+----
+connector=http://localhost:12345
+authkey-file=0003:/path/to/yubihsm/authkey_3.pem
+authkey-file=0004:/path/to/yubihsm/authkey_4.pem
+----
+
+The file _MUST_ contain a single P-256 (`prime256v1`) EC private key in
+PEM format, either password protected or not. The file is read every time a
+login with that Authentication Key ID is made. An EC P-256 key can be created
+with, for example, `openssl ecparam -genkey -name prime256v1 -noout`.
+
+The format of the PKCS#11 PIN depends on whether the private key is password
+protected.
+
+For a password protected file:
+
+----
+@{AuthKeyID}{Password}
+----
+
+For a file that is not password protected:
+
+----
+@{AuthKeyID}
+----
+
+Where:
+
+ `AuthKeyID` is Authentication Key ID in the YubiHSM, four hexadecimal digits, zero padded
+ `Password` is the password used to decrypt the private key file, _MUST_ be at
+           least `8` and at most `64` characters long.
+
+For example, with `authkey-file=0003:/path/to/yubihsm/authkey_3.pem` configured and
+a private key encrypted with the password `GeneratedPassword`, the
+PKCS#11 PIN would be `@0003GeneratedPassword`. If the file is not
+encrypted, the PIN would be `@0003`.
+
+Notes:
+
+* A PIN with only the Authentication Key ID is accepted only for IDs that have
+  an `authkey-file` entry. For any other ID, a password is required to derive
+  the key.
+* If the file is password protected and the password is wrong or missing, or
+  if the file cannot be read or does not contain an EC P-256 key, the login
+  fails with `CKR_PIN_INCORRECT`.
+* The `device-pubkey` option, if configured, is applied in the same way as for
+  derived keys.
+* A private key file that is not password protected is only protected by the
+  permissions of the file. Make sure that only the users who are allowed to
+  authenticate to the YubiHSM can read it.
 
 ==== Credentials from YubiKey yubihsm-auth applet
 
