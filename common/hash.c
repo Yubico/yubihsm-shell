@@ -108,6 +108,9 @@ bool hash_bytes(const uint8_t *in, size_t len, hash_t hash, uint8_t *out,
   }
 
   EVP_MD_CTX *mdctx = EVP_MD_CTX_create();
+  if (mdctx == NULL) {
+    return false;
+  }
   if ((EVP_DigestInit_ex(mdctx, md, NULL)) != 1) {
     goto hash_bytes_exit;
   }
@@ -428,7 +431,7 @@ bool hash_copy(_hash_ctx *dst, _hash_ctx *src) {
     return false;
   }
 
-  dst->fFinal = true;
+  dst->fFinal = src->fFinal;
   dst->cbHash = src->cbHash;
 
   return true;

@@ -45,8 +45,6 @@ mkdir -p $LICENSE_DIR
 cp $SOURCE_DIR/LICENSE $LICENSE_DIR/yubihsm-shell
 cp $BREW_LIB/openssl@3.5/LICENSE.txt $LICENSE_DIR/openssl
 cp $BREW_LIB/libusb/COPYING $LICENSE_DIR/libusb
-OPENSSL_PREFIX="$(brew --prefix openssl@3)"
-cp $OPENSSL_PREFIX/LICENSE.txt $LICENSE_DIR/openssl
 ZLIB_PREFIX="$(brew --prefix zlib)"
 cp $ZLIB_PREFIX/LICENSE $LICENSE_DIR/zlib
 
@@ -96,3 +94,29 @@ otool -l bin/yubihsm-wrap | grep LC_RPATH -A 3
 install_name_tool -change $BREW_LIB/openssl@3.5/lib/libcrypto.3.dylib @rpath/libcrypto.3.dylib bin/yubihsm-auth
 otool -L bin/yubihsm-auth
 otool -l bin/yubihsm-auth | grep LC_RPATH -A 3
+
+## Verify that no binary still links against the system zlib or a Homebrew path.
+## install_name_tool -change silently ignores paths that do not match, so a
+## missed rewrite would otherwise ship a binary with a non-relocatable dependency.
+VERIFY_FAILED=0
+for f in lib/libyubihsm.$VERSION.dylib \
+         lib/libyubihsm_usb.$VERSION.dylib \
+         lib/libykhsmauth.dylib \
+         lib/pkcs11/yubihsm_pkcs11.dylib \
+         lib/libcrypto.3.dylib \
+         lib/libusb-1.0.0.dylib \
+         lib/libz.1.dylib \
+         bin/yubihsm-shell \
+         bin/yubihsm-wrap \
+         bin/yubihsm-auth; do
+  # skip the first line of otool -L output, which is the file name itself
+  BAD=$(otool -L "$f" | tail -n +2 | grep -E "/usr/lib/libz|$BREW_LIB/" || true)
+  if [ -n "$BAD" ]; then
+    echo "ERROR: $f still has non-relocated dependencies:" >&2
+    echo "$BAD" >&2
+    VERIFY_FAILED=1
+  fi
+done
+if [ "$VERIFY_FAILED" -ne 0 ]; then
+  exit 1
+fi
