@@ -45,7 +45,8 @@ mkdir -p $LICENSE_DIR
 cp $SOURCE_DIR/LICENSE $LICENSE_DIR/yubihsm-shell
 cp $BREW_LIB/openssl@3.5/LICENSE.txt $LICENSE_DIR/openssl
 cp $BREW_LIB/libusb/COPYING $LICENSE_DIR/libusb
-cp $BREW_LIB/zlib/LICENSE $LICENSE_DIR/zlib
+ZLIB_PREFIX="$(brew --prefix zlib)"
+cp $ZLIB_PREFIX/LICENSE $LICENSE_DIR/zlib
 
 
 ## Copy third party libraries and headers included in the release
@@ -53,7 +54,7 @@ cd $OUTPUT/$CMAKE_INSTALL_PREFIX
 cp -r $BREW_LIB/openssl@3.5/include/openssl include/
 cp $BREW_LIB/openssl@3.5/lib/libcrypto.3.dylib lib/
 cp $BREW_LIB/libusb/lib/libusb-1.0.0.dylib lib/
-cp $BREW_LIB/zlib/lib/libz.1.dylib lib/
+cp $ZLIB_PREFIX/lib/libz.1.dylib lib/
 
 ## Fix file permissions of the third party libraries
 chmod +w $OUTPUT/$CMAKE_INSTALL_PREFIX/lib/libcrypto.3.dylib
@@ -93,3 +94,42 @@ otool -l bin/yubihsm-wrap | grep LC_RPATH -A 3
 install_name_tool -change $BREW_LIB/openssl@3.5/lib/libcrypto.3.dylib @rpath/libcrypto.3.dylib bin/yubihsm-auth
 otool -L bin/yubihsm-auth
 otool -l bin/yubihsm-auth | grep LC_RPATH -A 3
+
+## Relocate every bundled third-party dependency, whatever path it was linked as.
+## The linked path is the dylib's own install name (not the path the linker
+## searched), so it can differ from $BREW_LIB/openssl@3.5 (for example
+## /usr/local/opt/openssl@3/...). Rewrite what is actually there rather than a
+## hardcoded path, since install_name_tool -change silently ignores a mismatch.
+RELEASE_FILES=(lib/libyubihsm.$VERSION.dylib
+               lib/libyubihsm_usb.$VERSION.dylib
+               lib/libykhsmauth.dylib
+               lib/pkcs11/yubihsm_pkcs11.dylib
+               lib/libcrypto.3.dylib
+               lib/libusb-1.0.0.dylib
+               lib/libz.1.dylib
+               bin/yubihsm-shell
+               bin/yubihsm-wrap
+               bin/yubihsm-auth)
+
+for f in "${RELEASE_FILES[@]}"; do
+  # skip the first line of otool -L output, which is the file name itself
+  for dep in $(otool -L "$f" | tail -n +2 | awk '{print $1}' |
+               grep -E '/(libcrypto\.3|libusb-1\.0\.0|libz\.1)\.dylib$' |
+               grep -v '^@rpath/' || true); do
+    install_name_tool -change "$dep" "@rpath/$(basename "$dep")" "$f"
+  done
+done
+
+## Verify that no binary still links against the system zlib or a Homebrew path.
+VERIFY_FAILED=0
+for f in "${RELEASE_FILES[@]}"; do
+  BAD=$(otool -L "$f" | tail -n +2 | grep -E "/usr/lib/libz|$BREW_LIB/" || true)
+  if [ -n "$BAD" ]; then
+    echo "ERROR: $f still has non-relocated dependencies:" >&2
+    echo "$BAD" >&2
+    VERIFY_FAILED=1
+  fi
+done
+if [ "$VERIFY_FAILED" -ne 0 ]; then
+  exit 1
+fi
