@@ -472,12 +472,17 @@ jobs:
           python3 -m unittest pkcs11tester.Pkcs11Tester
 
       - name: run scripted PKCS11 tests
-        working-directory: yubihsm-shell/build/src
+        working-directory: yubihsm-shell/resources/tests/bash
         if: ${{ matrix.environment == 'ubuntu:24.04' }}
         run: |
-          ./../../resources/tests/bash/pkcs11_asymauth_test.sh \
+          ./pkcs11_asymauth_test.sh \
               $GITHUB_WORKSPACE/yubihsm-shell/build/src/yubihsm-shell \
               $DEFAULT_CONNECTOR_URL \
+              $GITHUB_WORKSPACE/yubihsm-shell/build/pkcs11/yubihsm_pkcs11.so
+          
+          ./pkcs11_exportable_cert_test.sh \
+              $DEFAULT_CONNECTOR_URL \
+              $GITHUB_WORKSPACE/yubihsm-shell/build/src/yubihsm-shell \
               $GITHUB_WORKSPACE/yubihsm-shell/build/pkcs11/yubihsm_pkcs11.so
 
 
