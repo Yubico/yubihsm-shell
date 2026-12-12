@@ -1,10 +1,8 @@
 name: Build and Test
 
 #on: [push, pull_request]
-on:
-  schedule:
-    # Run this every wednesday at 3:50. https://docs.github.com/en/actions/using-workflows/events-that-trigger-workflows#schedule
-    - cron: '50 3 * * 3'
+on: [push]
+
 
 jobs:
   build_debian_derivatives:
@@ -374,7 +372,7 @@ jobs:
       - name: install dependencies from package management (rpm based)
         if: ${{ matrix.environment == 'fedora:44' }}
         run: |
-          yum install -y gawk gcc gcc-c++ cmake python3-devel python3-pip python3-setuptools curl libedit gengetopt openssl libcurl pcsc-lite swig which zlib-devel crypto-policies-scripts
+          yum install -y gawk gcc gcc-c++ cmake python3-devel python3-pip python3-setuptools curl libedit gengetopt openssl libcurl pcsc-lite swig which zlib-devel crypto-policies-scripts opensc gdb
 
       - name: prepare name for download-artifact action
         env:
@@ -464,7 +462,6 @@ jobs:
           path: python-pkcs11tester
 
       - name: run python-pkcs11tester
-        if: ${{ matrix.environment == 'ubuntu:24.04' }}
         run: |
           export YUBIHSM_PKCS11_MODULE=`pwd`/yubihsm-shell/build/pkcs11/yubihsm_pkcs11.so
           cd python-pkcs11tester
@@ -477,7 +474,6 @@ jobs:
 
       - name: run scripted PKCS11 tests
         working-directory: yubihsm-shell/resources/tests/bash
-        if: ${{ matrix.environment == 'ubuntu:24.04' }}
         run: |
           ./pkcs11_asymauth_test.sh \
               $GITHUB_WORKSPACE/yubihsm-shell/build/src/yubihsm-shell \

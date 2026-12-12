@@ -23,6 +23,31 @@ NOPASS_AUTHKEY_ID=0004
 DERIVED_AUTHKEY_ID=0005
 DERIVED_AUTHKEY_PASSWORD=derivedpass123
 
+# Called when a command was killed by a signal (e.g. 139 = SIGSEGV). Reruns the
+# command with all debug output enabled, and under gdb if it is available, to
+# get a backtrace.
+diagnose_crash () {
+  echo "!!! Command terminated by signal $(($2 - 128)) (exit code $2): $1"
+  echo "--- environment"
+  uname -a
+  cat /etc/os-release 2>/dev/null | head -3
+  openssl version 2>&1
+  (rpm -q opensc || dpkg -s opensc | grep -i '^Version') 2>/dev/null
+  echo "YUBIHSM_PKCS11_CONF=$YUBIHSM_PKCS11_CONF"
+  echo "--- rerun with module debug output (YUBIHSM_PKCS11_DBG/DINOUT, YUBIHSM_LIB_DBG)"
+  YUBIHSM_PKCS11_DBG=1 YUBIHSM_PKCS11_DINOUT=1 YUBIHSM_LIB_DBG=1 $1 2>&1 | tail -n 100
+  if command -v gdb > /dev/null 2>&1; then
+    echo "--- backtrace from gdb"
+    YUBIHSM_PKCS11_DBG=1 YUBIHSM_PKCS11_DINOUT=1 YUBIHSM_LIB_DBG=1 \
+      gdb -q -batch -ex "set pagination off" -ex run -ex "bt full" -ex "info sharedlibrary" --args $1 2>&1 | tail -n 150
+  elif command -v valgrind > /dev/null 2>&1; then
+    echo "--- valgrind"
+    valgrind -q $1 2>&1 | tail -n 100
+  else
+    echo "--- gdb/valgrind not installed, no backtrace available"
+  fi
+}
+
 test () {
   set +e
   $1 > output.txt 2>&1
@@ -31,6 +56,9 @@ test () {
     echo $1
     cat output.txt
     rm output.txt
+    if [ $ret -gt 128 ]; then
+      diagnose_crash "$1" $ret
+    fi
     exit 1
   else
     echo "$2 ... OK!"
