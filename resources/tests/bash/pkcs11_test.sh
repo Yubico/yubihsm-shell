@@ -1,13 +1,12 @@
 #!/bin/bash
 
-if [ "$#" -ne 1 ]; then
-    echo "Usage: ./opensc_test.sh <path to PKCS11 module>"
-    echo ""
-    echo "This script expects that YUBIHSM_PKCS11_CONF environment variable is defined"
+if [ "$#" -ne 2 ]; then
+    echo "Usage: ./opensc_test.sh <connector URL> <path to PKCS11 module>\n"
     exit
 fi
 
-MODULE=$1
+CONNECTOR=$1
+MODULE=$2
 #$env:YUBIHSM_PKCS11_CONF=$YHPKCS11CFG
 
 test () {
@@ -28,6 +27,7 @@ test () {
 
 set -e
 
+mkdir pkcs11_test_dir; cd pkcs11_test_dir
 echo "this is test data" > data.txt
 
 ### Note about pkcs11-tool and object id:
@@ -47,6 +47,9 @@ set -e
 if [ $is_fedora -ne 0 ]; then
   EC_CURVES=(${EC_CURVES[@]} "brainpoolP256r1" "brainpoolP384r1" "brainpoolP512r1")
 fi
+
+printf "connector=$CONNECTOR\n" > authkey_file_pkcs11.conf
+export YUBIHSM_PKCS11_CONF=$PWD/authkey_file_pkcs11.conf
 
 for curve in "${EC_CURVES[@]}"; do
 
@@ -227,5 +230,8 @@ test "pkcs11-tool --module $MODULE --login --pin 0001password --write-object too
 test "pkcs11-tool --module $MODULE --login --pin 0001password --read-object --id 6464 --type cert --output-file too_large_cert_out.der" "   Get imported certificate"
 test "cmp too_large_cert.der too_large_cert_out.der" "   Compare read certificate with the one imported"
 test "pkcs11-tool --module $MODULE --login --pin 0001password --delete-object --id 6464 --type cert" "   Delete certificate"
+
+cd ..
+rm -r pkcs11_test_dir
 
 set +e
