@@ -29,21 +29,33 @@ test () {
   set -e
 }
 
+# Check that the output of get-object-info ($1) contains the fragment $2. $3 is the test description.
+# test() can not be used for this, since it does not support pipes.
+check_info_contains () {
+  if echo "$1" | grep -qF -- "$2"; then
+    echo "$3 ... OK!"
+  else
+    echo "$3 ... FAILED! Expected \"$2\" in:"
+    echo "$1"
+    exit 1
+  fi
+}
+
 set -e
 
 echo "====================== ED keys ===================== "
 # Generate
 echo "Generate key:"
-test "$BIN -p password -a generate-asymmetric-key -i 100 -l \"edKey\" -d 1,2,3 -c sign-eddsa -A ed25519" "   Generate key"
+test "$BIN -p password -a generate-asymmetric-key -i 100 -l edKey -d 1,2,3 -c sign-eddsa -A ed25519" "   Generate key"
 test "$BIN -p password -a get-object-info -i 100 -t asymmetric-key" "   get-object-info"
 info=$($BIN -p password -a get-object-info -i 100 -t asymmetric-key 2>&1)
-test "echo $info | grep \"id: 0x0064\"" "   Object info contains correct ID"
-test "echo $info | grep \"type: asymmetric-key\"" "   Object info contains correct type"
-test "echo $info | grep \"algorithm: ed25519\"" "   Object info contains correct algorithm"
-test "echo $info | grep 'label: \"edKey\"'" "   Object info contains correct label"
-test "echo $info | grep \"domains: 1:2:3\"" "   Object info contains correct domains"
-test "echo $info | grep \"origin: generated\"" "   Object info contains correct origin"
-test "echo $info | grep \"capabilities: sign-eddsa\"" "   Object info contains correct capabilities"
+check_info_contains "$info" "id: 0x0064," "   Object info contains correct ID"
+check_info_contains "$info" "type: asymmetric-key," "   Object info contains correct type"
+check_info_contains "$info" "algorithm: ed25519," "   Object info contains correct algorithm"
+check_info_contains "$info" "label: \"edKey\"," "   Object info contains correct label"
+check_info_contains "$info" "domains: 1:2:3," "   Object info contains correct domains"
+check_info_contains "$info" "origin: generated," "   Object info contains correct origin"
+check_info_contains "$info" "capabilities: sign-eddsa" "   Object info contains correct capabilities"
 
 # Import
 #ssh-keygen -t ed25519 -C "test@yubihsm.se" -f edkey -N foo123

@@ -63,7 +63,21 @@ test_expect_fail () {
   fi
 }
 
+# Check that the output of get-object-info ($1) contains the fragment $2. $3 is the test description.
+# test() can not be used for this, since it does not support pipes.
+check_info_contains () {
+  if echo "$1" | grep -qF -- "$2"; then
+    echo "$3 ... OK!"
+  else
+    echo "$3 ... FAILED! Expected \"$2\" in:"
+    echo "$1"
+    exit 1
+  fi
+}
+
 set -e
+
+SCRIPT_DIR="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 
 test "$BIN --version" "yubihsm-shell --version"
 test "$BIN --help" "yubihsm-shell --help"
@@ -109,22 +123,19 @@ rm random.txt
 echo "********************************************************** "
 echo "                    Asymmetric Keys"
 echo "********************************************************** "
-./test_edkey.sh "$BIN"
-if [ -z ${DOCKER_IMAGE} ] || [ ${DOCKER_IMAGE} != "centos:7" ]; then
-    # This DOCKER_IMAGE environment variable is set in the build_and_test.yml github workflow.
-    ./test_eckey.sh "$BIN"
-fi
-./test_rsakey.sh "$BIN"
+$SCRIPT_DIR/test_edkey.sh "$BIN"
+$SCRIPT_DIR/test_eckey.sh "$BIN"
+$SCRIPT_DIR/test_rsakey.sh "$BIN"
 
 echo "********************************************************** "
 echo "                    HMAC Keys"
 echo "********************************************************** "
-./test_hmackey.sh "$BIN"
+$SCRIPT_DIR/test_hmackey.sh "$BIN"
 
 echo "********************************************************** "
 echo "                    AEAD Keys"
 echo "********************************************************** "
-./test_otpaeadkey.sh "$BIN"
+$SCRIPT_DIR/test_otpaeadkey.sh "$BIN"
 
 echo "********************************************************** "
 echo "                    Template"
@@ -135,12 +146,12 @@ test_with_resp "$BIN -p password -a put-template -i 0 -l template -d 1 -A templa
 id=$(tail -1 resp.txt | awk '{print $4}')
 test "$BIN -p password -a get-object-info -i $id -t template" "   Get object info"
 info=$($BIN -p password -a get-object-info -i $id -t template 2> /dev/null)
-test "echo $info | grep \"id: $id\"" "   Object info contains correct ID"
-test "echo $info | grep \"type: template\"" "   Object info contains correct type"
-test "echo $info | grep \"algorithm: template-ssh\"" "   Object info contains correct algorithm"
-test "echo $info | grep 'label: \"template\"'" "   Object info contains correct label"
-test "echo $info | grep \"domains: 1\"" "   Object info contains correct domains"
-test "echo $info | grep \"origin: imported\"" "   Object info contains correct origin"
+check_info_contains "$info" "id: $id," "   Object info contains correct ID"
+check_info_contains "$info" "type: template," "   Object info contains correct type"
+check_info_contains "$info" "algorithm: template-ssh," "   Object info contains correct algorithm"
+check_info_contains "$info" "label: \"template\"," "   Object info contains correct label"
+check_info_contains "$info" "domains: 1," "   Object info contains correct domains"
+check_info_contains "$info" "origin: imported," "   Object info contains correct origin"
 test "$BIN -p password -a get-template -i $id" "   Get template"
 test "$BIN -p password -a delete-object -i $id -t template" "   Delete template"
 rm resp.txt
@@ -149,7 +160,7 @@ rm template.txt
 echo "********************************************************** "
 echo "                    Wrap Keys"
 echo "********************************************************** "
-./test_wrapkey.sh "$BIN"
+$SCRIPT_DIR/test_wrapkey.sh "$BIN"
 
 echo "********************************************************** "
 echo "                    List Objects"

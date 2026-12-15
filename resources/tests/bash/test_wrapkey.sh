@@ -405,6 +405,7 @@ done
 #  test "$BIN -p password -a delete-object -i $aeskey -t symmetric-key" "   Delete AES key"
 #fi
 test "$BIN -p password -a reset" "   Reset device"
+sleep 3 # The device restarts after a reset, so the following tests must wait for it to be back
 
 cd ..
 rm -rf yubihsm-shell_test_dir

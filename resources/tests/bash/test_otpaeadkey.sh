@@ -44,6 +44,18 @@ test_with_resp () {
   set -e
 }
 
+# Check that the output of get-object-info ($1) contains the fragment $2. $3 is the test description.
+# test() can not be used for this, since it does not support pipes.
+check_info_contains () {
+  if echo "$1" | grep -qF -- "$2"; then
+    echo "$3 ... OK!"
+  else
+    echo "$3 ... FAILED! Expected \"$2\" in:"
+    echo "$1"
+    exit 1
+  fi
+}
+
 set -e
 
 
@@ -53,13 +65,13 @@ test_with_resp "$BIN -p password -a generate-otp-aead-key -i 0 -l aeadkey -d 1,2
 keyid=$(tail -1 resp.txt | awk '{print $5}')
 test "$BIN -p password -a get-object-info -i $keyid -t otp-aead-key" "   Get object info"
 info=$($BIN -p password -a get-object-info -i $keyid -t otp-aead-key 2> /dev/null)
-test "echo $info | grep \"id: $keyid\"" "   Object info contains correct ID"
-test "echo $info | grep \"type: otp-aead-key\"" "   Object info contains correct type"
-test "echo $info | grep \"algorithm: aes128-yubico-otp\"" "   Object info contains correct algorithm"
-test "echo $info | grep 'label: \"aeadkey\"'" "   Object info contains correct label"
-test "echo $info | grep \"domains: 1:2:3\"" "   Object info contains correct domains"
-test "echo $info | grep \"origin: generated\"" "   Object info contains correct origin"
-test "echo $info | grep \"capabilities: randomize-otp-aead\"" "   Object info contains correct capabilities"
+check_info_contains "$info" "id: $keyid," "   Object info contains correct ID"
+check_info_contains "$info" "type: otp-aead-key," "   Object info contains correct type"
+check_info_contains "$info" "algorithm: aes128-yubico-otp," "   Object info contains correct algorithm"
+check_info_contains "$info" "label: \"aeadkey\"," "   Object info contains correct label"
+check_info_contains "$info" "domains: 1:2:3," "   Object info contains correct domains"
+check_info_contains "$info" "origin: generated," "   Object info contains correct origin"
+check_info_contains "$info" "capabilities: randomize-otp-aead" "   Object info contains correct capabilities"
 test "$BIN -p password -a randomize-otp-aead -i $keyid" "   Randomize OTP AEAD"
 test "$BIN -p password -a delete-object -i $keyid -t otp-aead-key" "   Delete key"
 
@@ -68,7 +80,7 @@ test_with_resp "$BIN -p password -a generate-otp-aead-key -i 0 -l aeadkey -d 1,2
 keyid=$(tail -1 resp.txt | awk '{print $5}')
 test "$BIN -p password -a get-object-info -i $keyid -t otp-aead-key" "   Get object info"
 info=$($BIN -p password -a get-object-info -i $keyid -t otp-aead-key 2> /dev/null)
-test "echo $info | grep \"algorithm: aes192-yubico-otp\"" "   Object info contains correct algorithm"
+check_info_contains "$info" "algorithm: aes192-yubico-otp," "   Object info contains correct algorithm"
 test "$BIN -p password -a randomize-otp-aead -i $keyid" "   Randomize OTP AEAD"
 test "$BIN -p password -a delete-object -i $keyid -t otp-aead-key" "   Delete key"
 
@@ -77,7 +89,7 @@ test_with_resp "$BIN -p password -a generate-otp-aead-key -i 0 -l aeadkey -d 1,2
 keyid=$(tail -1 resp.txt | awk '{print $5}')
 test "$BIN -p password -a get-object-info -i $keyid -t otp-aead-key" "   Get object info"
 info=$($BIN -p password -a get-object-info -i $keyid -t otp-aead-key 2> /dev/null)
-test "echo $info | grep \"algorithm: aes256-yubico-otp\"" "   Object info contains correct algorithm"
+check_info_contains "$info" "algorithm: aes256-yubico-otp," "   Object info contains correct algorithm"
 test "$BIN -p password -a randomize-otp-aead -i $keyid" "   Randomize OTP AEAD"
 test "$BIN -p password -a delete-object -i $keyid -t otp-aead-key" "   Delete key"
 

@@ -44,6 +44,19 @@ function CheckExitStatus {
     }
 }
 
+# Select-String does not make $? false when nothing matches, so the result has to be checked explicitly
+function CheckInfoContains {
+    param (
+        $File,
+        $Fragment
+    )
+    if (-not (Select-String -Path $File -Pattern $Fragment -SimpleMatch -Quiet)) {
+        echo "Fail! Expected '$Fragment' in $File"
+        Get-Content $File
+        exit 1
+    }
+}
+
 $keyid=100
 
 echo "---------------------- HAMC keys --------------------- "
@@ -53,13 +66,13 @@ echo "**********************************"
 echo "=== Generate on YubiHSM"
 yubihsm-shell.exe -p password -a generate-otp-aead-key -i $keyid -l "aeadkey" -d "1,2,3" -c "randomize-otp-aead" -A "aes128-yubico-otp" --nonce 0x01020304; CheckExitStatus -ECode $?
 yubihsm-shell.exe -p password -a get-object-info -i $keyid -t otp-aead-key > info.txt; CheckExitStatus -ECode $?
-Select-String -Path "info.txt" -Pattern "id: 0x0064"; CheckExitStatus -ECode $?
-Select-String -Path "info.txt" -Pattern "type: otp-aead-key"; CheckExitStatus -ECode $?
-Select-String -Path "info.txt" -Pattern "algorithm: aes128-yubico-otp"; CheckExitStatus -ECode $?
-Select-String -Path "info.txt" -Pattern 'label: "aeadkey"'; CheckExitStatus -ECode $?
-Select-String -Path "info.txt" -Pattern "domains: 1:2:3"; CheckExitStatus -ECode $?
-Select-String -Path "info.txt" -Pattern "origin: generated"; CheckExitStatus -ECode $?
-Select-String -Path "info.txt" -Pattern "capabilities: randomize-otp-aead"; CheckExitStatus -ECode $?
+CheckInfoContains "info.txt" "id: 0x0064,"
+CheckInfoContains "info.txt" "type: otp-aead-key,"
+CheckInfoContains "info.txt" "algorithm: aes128-yubico-otp,"
+CheckInfoContains "info.txt" 'label: "aeadkey",'
+CheckInfoContains "info.txt" "domains: 1:2:3,"
+CheckInfoContains "info.txt" "origin: generated,"
+CheckInfoContains "info.txt" "capabilities: randomize-otp-aead"
 echo "=== Randomize OTP AEAD"
 yubihsm-shell.exe -p password -a randomize-otp-aead -i $keyid; CheckExitStatus -ECode $?
 echo "=== Delete keys"
@@ -71,13 +84,13 @@ echo "**********************************"
 echo "=== Generate on YubiHSM"
 yubihsm-shell.exe -p password -a generate-otp-aead-key -i $keyid -l "aeadkey" -d "1,2,3" -c "randomize-otp-aead" -A "aes192-yubico-otp" --nonce 0x01020304; CheckExitStatus -ECode $?
 yubihsm-shell.exe -p password -a get-object-info -i $keyid -t otp-aead-key > info.txt; CheckExitStatus -ECode $?
-Select-String -Path "info.txt" -Pattern "id: 0x0064"; CheckExitStatus -ECode $?
-Select-String -Path "info.txt" -Pattern "type: otp-aead-key"; CheckExitStatus -ECode $?
-Select-String -Path "info.txt" -Pattern "algorithm: aes192-yubico-otp"; CheckExitStatus -ECode $?
-Select-String -Path "info.txt" -Pattern 'label: "aeadkey"'; CheckExitStatus -ECode $?
-Select-String -Path "info.txt" -Pattern "domains: 1:2:3"; CheckExitStatus -ECode $?
-Select-String -Path "info.txt" -Pattern "origin: generated"; CheckExitStatus -ECode $?
-Select-String -Path "info.txt" -Pattern "capabilities: randomize-otp-aead"; CheckExitStatus -ECode $?
+CheckInfoContains "info.txt" "id: 0x0064,"
+CheckInfoContains "info.txt" "type: otp-aead-key,"
+CheckInfoContains "info.txt" "algorithm: aes192-yubico-otp,"
+CheckInfoContains "info.txt" 'label: "aeadkey",'
+CheckInfoContains "info.txt" "domains: 1:2:3,"
+CheckInfoContains "info.txt" "origin: generated,"
+CheckInfoContains "info.txt" "capabilities: randomize-otp-aead"
 echo "=== Randomize OTP AEAD"
 yubihsm-shell.exe -p password -a randomize-otp-aead -i $keyid; CheckExitStatus -ECode $?
 echo "=== Delete keys"
@@ -89,13 +102,13 @@ echo "**********************************"
 echo "=== Generate on YubiHSM"
 yubihsm-shell.exe -p password -a generate-otp-aead-key -i $keyid -l "aeadkey" -d "1,2,3" -c "randomize-otp-aead" -A "aes256-yubico-otp" --nonce 0x01020304; CheckExitStatus -ECode $?
 yubihsm-shell.exe -p password -a get-object-info -i $keyid -t otp-aead-key > info.txt; CheckExitStatus -ECode $?
-Select-String -Path "info.txt" -Pattern "id: 0x0064"; CheckExitStatus -ECode $?
-Select-String -Path "info.txt" -Pattern "type: otp-aead-key"; CheckExitStatus -ECode $?
-Select-String -Path "info.txt" -Pattern "algorithm: aes256-yubico-otp"; CheckExitStatus -ECode $?
-Select-String -Path "info.txt" -Pattern 'label: "aeadkey"'; CheckExitStatus -ECode $?
-Select-String -Path "info.txt" -Pattern "domains: 1:2:3"; CheckExitStatus -ECode $?
-Select-String -Path "info.txt" -Pattern "origin: generated"; CheckExitStatus -ECode $?
-Select-String -Path "info.txt" -Pattern "capabilities: randomize-otp-aead"; CheckExitStatus -ECode $?
+CheckInfoContains "info.txt" "id: 0x0064,"
+CheckInfoContains "info.txt" "type: otp-aead-key,"
+CheckInfoContains "info.txt" "algorithm: aes256-yubico-otp,"
+CheckInfoContains "info.txt" 'label: "aeadkey",'
+CheckInfoContains "info.txt" "domains: 1:2:3,"
+CheckInfoContains "info.txt" "origin: generated,"
+CheckInfoContains "info.txt" "capabilities: randomize-otp-aead"
 echo "=== Randomize OTP AEAD"
 yubihsm-shell.exe -p password -a randomize-otp-aead -i $keyid; CheckExitStatus -ECode $?
 echo "=== Delete keys"
