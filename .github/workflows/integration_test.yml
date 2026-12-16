@@ -128,8 +128,6 @@ jobs:
         if: ${{ matrix.environment == 'ubuntu:24.04' }} # OpenSC has incompatibilities with newer OpenSSL
         working-directory: yubihsm-shell/resources/tests/bash
         run: |
-          #printf "connector=$DEFAULT_CONNECTOR_URL" > yubihsm_pkcs11.conf
-          #export YUBIHSM_PKCS11_CONF=`pwd`/yubihsm_pkcs11.conf
           ./pkcs11_test.sh $DEFAULT_CONNECTOR_URL $GITHUB_WORKSPACE/yubihsm-shell/build/pkcs11/yubihsm_pkcs11.so
 
       - name: clone the YubicoLabs/yubihsm_sunpkcs11_tests repository

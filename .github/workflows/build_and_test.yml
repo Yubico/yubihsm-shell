@@ -2,23 +2,22 @@ name: Build and Test
 
 on: [push, pull_request]
 
-
 jobs:
   build_debian_derivatives:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - environment: "ubuntu:26.04"
+          - environment: "ubuntu:26.10"
             cc: "gcc"
             upload_for_test: "false"
-          - environment: "ubuntu:26.04"
+          - environment: "ubuntu:26.10"
             cc: "clang"
             upload_for_test: "false"
-          - environment: "ubuntu:25.10"
+          - environment: "ubuntu:26.04"
             cc: "gcc"
             upload_for_test: "false"
-          - environment: "ubuntu:25.10"
+          - environment: "ubuntu:26.04"
             cc: "clang"
             upload_for_test: "false"
           - environment: "ubuntu:24.04"
