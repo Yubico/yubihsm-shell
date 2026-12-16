@@ -141,14 +141,15 @@ jobs:
       fail-fast: false
       matrix:
         environment: [
+            "ubuntu:26.10",
             "ubuntu:26.04",
-            "ubuntu:25.10",
             "ubuntu:24.04",
             "ubuntu:22.04",
             "debian:13",
             "debian:12",
         ]
         version: [ "2.8.0" ]
+        preversion: ["2.7.3"]
 
     name: build on ${{ matrix.environment }}
     runs-on: ubuntu-latest
@@ -217,7 +218,7 @@ jobs:
         env:
           DOCKER_IMAGE: ${{ matrix.environment }}
         run: |
-          if [ "$DOCKER_IMAGE" = "ubuntu:24.04" ] || [ "$DOCKER_IMAGE" = "ubuntu:25.04" ] || [ "$DOCKER_IMAGE" = "ubuntu:25.10" ] || [ "$DOCKER_IMAGE" = "ubuntu:26.04" ]; then
+          if [ "$DOCKER_IMAGE" = "ubuntu:24.04" ] || [ "$DOCKER_IMAGE" = "ubuntu:25.04" ] || [ "$DOCKER_IMAGE" = "ubuntu:26.04" ] || [ "$DOCKER_IMAGE" = "ubuntu:26.10" ] ; then
             # ubuntu 24.04 and above come with _FORTIFY_SOURCE already set
             sed -i 's/add_definitions (-D_FORTIFY_SOURCE=2)/add_definitions (-D_FORTIFY_SOURCE=3)/' cmake/SecurityFlags.cmake
           fi
@@ -266,9 +267,36 @@ jobs:
           rm -rf ../yubihsm-shell
 
       - name: install binaries
+        env:
+          PLATFORM: ${{ env.PLATFORM }}
+          VERSION: ${{ matrix.version }}
+          PREVERSION: ${{ matrix.preversion }}
         run: |
+          ls
           set -x
-          dpkg -i ./libykhsmauth1_*.deb ./libyubihsm-usb1_*.deb ./libyubihsm-http1_*.deb ./libyubihsm1_*.deb  ./yubihsm-shell_*.deb
+          mkdir reg_test
+          cd reg_test
+          
+          # The previous release may not have been published for this platform
+          # (e.g. a newly added Ubuntu version). In that case skip the upgrade
+          # test instead of failing on the HTML 404 page.
+          if curl -fsS -o yubihsm-shell-$PREVERSION.tar.gz -L https://developers.yubico.com/yubihsm-shell/Releases/yubihsm-shell-$PREVERSION-$PLATFORM-amd64.tar.gz \
+             && gzip -t yubihsm-shell-$PREVERSION.tar.gz; then
+            tar xfz yubihsm-shell-$PREVERSION.tar.gz
+            # Releases up to 2.7.3 have libyubihsm-dev and libykhsmauth-dev both
+            # shipping /usr/include/ykhsmauth.h (fixed in 2.8.0), so the old
+            # packages can only be installed together with --force-overwrite.
+            dpkg -i --force-overwrite ./yubihsm-shell/*.deb
+            yubihsm-shell --version | grep $PREVERSION
+          else
+            echo "::warning::No release $PREVERSION available for $PLATFORM, skipping install of previous version"
+          fi
+
+          rm -rf *
+          cp $GITHUB_WORKSPACE/$PLATFORM/yubihsm-shell-$VERSION-$PLATFORM-amd64.tar.gz .
+          tar xfz yubihsm-shell-$VERSION-$PLATFORM-amd64.tar.gz
+          dpkg -i ./yubihsm-shell/*.deb
+          yubihsm-shell --version | grep $VERSION
 
       - name: check binaries for hardening
         run: |
@@ -283,7 +311,6 @@ jobs:
           if [ "`cs pie`" != "yes" ]; then echo "pie is `cs pie`"; exit 1; fi
           if [ "`cs fortify_source`" != "yes" ]; then echo "fortify_source is `cs fortify_source`"; exit 1; fi
 
-
       - name: upload artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -296,7 +323,7 @@ jobs:
       matrix:
         environment: [
             "fedora:44",
-            "fedora:43",
+            "fedora:45",
         ]
         version: [ "2.8.0" ]
 

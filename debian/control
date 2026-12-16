@@ -99,6 +99,7 @@ Package: libykhsmauth-dev
 Architecture: any
 Section: libdevel
 Depends: ${shlibs:Depends}, ${misc:Depends}, libykhsmauth1 (= ${binary:Version})
+Replaces: libyubihsm-dev (<< 2.8.0)
 Description: Library for communication with the YubiKey to setup an authentication key that can be used to access the YubiHSM 2.
  The YubiHSM 2 is a Hardware Security Module that is within reach of all
  organizations.  It provides advanced cryptography, including hashing,

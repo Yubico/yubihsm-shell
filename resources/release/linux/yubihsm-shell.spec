@@ -20,7 +20,8 @@ Development libraries for working with yubihsm 2.
 
 %prep
 cd %{_builddir}
-rm -rf *
+# Newer rpm versions keep their own files (rpmbuild.env, SPECPARTS) in the build directory, so do not delete them
+find . -mindepth 1 -maxdepth 1 ! -name rpmbuild.env ! -name SPECPARTS -exec rm -rf {} +
 cp -r $INPUT/* .
 
 
@@ -78,7 +79,7 @@ install -m 0644 ../LICENSE %{buildroot}/%{_prefix}/share/licenses/%{name}
 
 
 %changelog
-* Thu Jun 30 2026 Aveen Ismail <aveen.ismail@yubico.com> - 2.8.0
+* Tue Jun 30 2026 Aveen Ismail <aveen.ismail@yubico.com> - 2.8.0
 - pkcs11: Add support for authenticating a YubiHSM session using a YubiKey
 - ykhsmauth: Fix a buffer size bug when using longer credential labels
 - build: Code hardening

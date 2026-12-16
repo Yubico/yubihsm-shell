@@ -12,7 +12,7 @@ jobs:
       matrix:
         include:
           - environment: "ubuntu:24.04"
-          - environment: "fedora:44"
+          - environment: "fedora:45"
 
     name: integeration test
     runs-on: ubuntu-latest
@@ -57,7 +57,7 @@ jobs:
 
       - name: Make Redhat based build
         working-directory: yubihsm-shell
-        if: ${{ matrix.environment == 'fedora:44' }}
+        if: ${{ matrix.environment == 'fedora:45' }}
         run: |
           yum -y update
           dnf -y install binutils         \
@@ -74,7 +74,6 @@ jobs:
                   libusb1-devel    \
                   help2man         \
                   zlib-devel       \
-                  java-25-openjdk  \
                   opensc           \
                   jq               \
                   openssl          \
@@ -121,7 +120,6 @@ jobs:
           ./yubihsm-shell --connector "$DEFAULT_CONNECTOR_URL" -p password -a reset
           sleep 3
 
-
       - name: run yubihsm-shell tests
         working-directory: yubihsm-shell/resources/tests/bash
         run: ./cmdline_test.sh $GITHUB_WORKSPACE/yubihsm-shell/build/src/yubihsm-shell $DEFAULT_CONNECTOR_URL
@@ -130,9 +128,7 @@ jobs:
         if: ${{ matrix.environment == 'ubuntu:24.04' }} # OpenSC has incompatibilities with newer OpenSSL
         working-directory: yubihsm-shell/resources/tests/bash
         run: |
-          printf "connector=$DEFAULT_CONNECTOR_URL" > yubihsm_pkcs11.conf
-          export YUBIHSM_PKCS11_CONF=`pwd`/yubihsm_pkcs11.conf
-          ./opensc_test.sh $GITHUB_WORKSPACE/yubihsm-shell/build/pkcs11/yubihsm_pkcs11.so
+          ./pkcs11_test.sh $DEFAULT_CONNECTOR_URL $GITHUB_WORKSPACE/yubihsm-shell/build/pkcs11/yubihsm_pkcs11.so
 
       - name: clone the YubicoLabs/yubihsm_sunpkcs11_tests repository
         uses: actions/checkout@v4
@@ -140,14 +136,21 @@ jobs:
           repository: YubicoLabs/yubihsm_sunpkcs11_tests
           path: yubihsm_sunpkcs11_tests
 
+      # Run the tests on every LTS release of Java. The JDKs are installed side by side;
+      # setup-java exports JAVA_HOME_<version>_X64 for each of them.
+      - name: set up JDKs
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: |
+            8
+            11
+            17
+            21
+            25
+
       - name: run sun pkcs11 tests
-        #env:
-          #DOCKER_IMAGE: ${{ matrix.environment }}
-        if: ${{ matrix.environment == 'ubuntu:24.04' }}
         run: |
-          #if [ "$DOCKER_IMAGE" = "fedora:44" ]; then
-            #export JAVA_HOME="/__t/CodeQL/2.21.3/x64/codeql/tools/linux64/java"
-          #fi
           # Set the YUBIHSM_PKCS11_MODULE environment variable to the path of the yubihsm_pkcs11.so file
           export YUBIHSM_PKCS11_MODULE="$GITHUB_WORKSPACE/yubihsm-shell/build/pkcs11/yubihsm_pkcs11.so"
           cd yubihsm_sunpkcs11_tests
@@ -156,8 +159,35 @@ jobs:
           cd src/main/resources
           ./test_setup.sh $GITHUB_WORKSPACE/yubihsm-shell/build/src/yubihsm-shell $DEFAULT_CONNECTOR_URL
           cd -
-          ./gradlew build
-          ./gradlew runMain -Pargs=$YUBIHSM_PKCS11_MODULE
+
+          # Run the tests with each JDK, and report all failures at the end
+          cp gradle/wrapper/gradle-wrapper.properties "$RUNNER_TEMP/gradle-wrapper.properties.orig"
+          failed=""
+          for v in 8 11 17 21 25; do
+            echo "::group::sunpkcs11 tests with JDK $v"
+            export JAVA_HOME=$(printenv "JAVA_HOME_${v}_X64")
+            echo "JAVA_HOME=$JAVA_HOME"
+            "$JAVA_HOME/bin/java" -version
+
+            # The Gradle version of the wrapper (8.13) runs on Java 8-24. Gradle 9 requires Java 17 or
+            # newer, so the newer version is only used where it is needed: Java 25 (supported since 9.1.0)
+            if [ "$v" -ge 25 ]; then
+              sed -i 's/gradle-[0-9.]*-bin\.zip/gradle-9.1.0-bin.zip/' gradle/wrapper/gradle-wrapper.properties
+            fi
+
+            if ! ( ./gradlew --no-daemon clean build && ./gradlew --no-daemon runMain -Pargs=$YUBIHSM_PKCS11_MODULE ); then
+              failed="$failed $v"
+            fi
+
+            # Restore the wrapper properties
+            cp "$RUNNER_TEMP/gradle-wrapper.properties.orig" gradle/wrapper/gradle-wrapper.properties
+            echo "::endgroup::"
+          done
+
+          if [ -n "$failed" ]; then
+            echo "sunpkcs11 tests failed with JDK:$failed"
+            exit 1
+          fi
 
       - name: cleanup
         if: ${{ always() }}
@@ -187,7 +217,7 @@ jobs:
                             libpcsclite-dev       \
                             libusb-1.0-0-dev      \
                             libssl-dev            \
-                            openjdk-11-jdk-headless \
+                            openjdk-25-jdk-headless \
                             file                  \
                             curl                  \
                             jq                    \
@@ -364,6 +394,14 @@ jobs:
         with:
           repository: YubicoLabs/yubihsm_sunpkcs11_tests
           path: yubihsm_sunpkcs11_tests
+
+      # The Gradle version used by the tests (8.13) supports Java 8-24, but the default Java is 25.
+      # setup-java also sets JAVA_HOME and puts this JDK first in PATH.
+      - name: set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
 
       - name: run sun pkcs11 tests
         env:

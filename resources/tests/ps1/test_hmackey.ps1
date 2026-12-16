@@ -44,6 +44,19 @@ function CheckExitStatus {
     }
 }
 
+# Select-String does not make $? false when nothing matches, so the result has to be checked explicitly
+function CheckInfoContains {
+    param (
+        $File,
+        $Fragment
+    )
+    if (-not (Select-String -Path $File -Pattern $Fragment -SimpleMatch -Quiet)) {
+        echo "Fail! Expected '$Fragment' in $File"
+        Get-Content $File
+        exit 1
+    }
+}
+
 $keyid=100
 
 echo "---------------------- HAMC keys --------------------- "
@@ -53,13 +66,13 @@ echo "**********************************"
 echo "=== Generate on YubiHSM"
 yubihsm-shell.exe -p password -a generate-hmac-key -i $keyid -l "hmackey" -d "1,2,3" -c "sign-hmac" -A "hmac-sha1"; CheckExitStatus -ECode $?
 yubihsm-shell.exe -p password -a get-object-info -i $keyid -t hmac-key > info.txt; CheckExitStatus -ECode $?
-Select-String -Path "info.txt" -Pattern "id: 0x0064"; CheckExitStatus -ECode $?
-Select-String -Path "info.txt" -Pattern "type: hmac-key"; CheckExitStatus -ECode $?
-Select-String -Path "info.txt" -Pattern "algorithm: hmac-sha1"; CheckExitStatus -ECode $?
-Select-String -Path "info.txt" -Pattern 'label: "hmackey"'; CheckExitStatus -ECode $?
-Select-String -Path "info.txt" -Pattern "domains: 1:2:3"; CheckExitStatus -ECode $?
-Select-String -Path "info.txt" -Pattern "origin: generated"; CheckExitStatus -ECode $?
-Select-String -Path "info.txt" -Pattern "capabilities: sign-hmac"; CheckExitStatus -ECode $?
+CheckInfoContains "info.txt" "id: 0x0064,"
+CheckInfoContains "info.txt" "type: hmac-key,"
+CheckInfoContains "info.txt" "algorithm: hmac-sha1,"
+CheckInfoContains "info.txt" 'label: "hmackey",'
+CheckInfoContains "info.txt" "domains: 1:2:3,"
+CheckInfoContains "info.txt" "origin: generated,"
+CheckInfoContains "info.txt" "capabilities: sign-hmac"
 
 echo "=== Delete keys"
 yubihsm-shell.exe -p password -a delete-object -i $keyid -t hmac-key; CheckExitStatus -ECode $?
@@ -70,7 +83,7 @@ echo "**********************************"
 echo "=== Generate on YubiHSM"
 yubihsm-shell.exe -p password -a generate-hmac-key -i $keyid -l "hmackey" -d "1,2,3" -c "sign-hmac" -A "hmac-sha256"; CheckExitStatus -ECode $?
 yubihsm-shell.exe -p password -a get-object-info -i $keyid -t hmac-key > info.txt; CheckExitStatus -ECode $?
-Select-String -Path "info.txt" -Pattern "algorithm: hmac-sha256"; CheckExitStatus -ECode $?
+CheckInfoContains "info.txt" "algorithm: hmac-sha256,"
 
 echo "=== Delete keys"
 yubihsm-shell.exe -p password -a delete-object -i $keyid -t hmac-key; CheckExitStatus -ECode $?
@@ -81,7 +94,7 @@ echo "**********************************"
 echo "=== Generate on YubiHSM"
 yubihsm-shell.exe -p password -a generate-hmac-key -i $keyid -l "hmackey" -d "1,2,3" -c "sign-hmac" -A "hmac-sha384"; CheckExitStatus -ECode $?
 yubihsm-shell.exe -p password -a get-object-info -i $keyid -t hmac-key > info.txt; CheckExitStatus -ECode $?
-Select-String -Path "info.txt" -Pattern "algorithm: hmac-sha384"; CheckExitStatus -ECode $?
+CheckInfoContains "info.txt" "algorithm: hmac-sha384,"
 
 echo "=== Delete keys"
 yubihsm-shell.exe -p password -a delete-object -i $keyid -t hmac-key; CheckExitStatus -ECode $?
@@ -92,7 +105,7 @@ echo "**********************************"
 echo "=== Generate on YubiHSM"
 yubihsm-shell.exe -p password -a generate-hmac-key -i $keyid -l "hmackey" -d "1,2,3" -c "sign-hmac" -A "hmac-sha512"; CheckExitStatus -ECode $?
 yubihsm-shell.exe -p password -a get-object-info -i $keyid -t hmac-key > info.txt; CheckExitStatus -ECode $?
-Select-String -Path "info.txt" -Pattern "algorithm: hmac-sha512"; CheckExitStatus -ECode $?
+CheckInfoContains "info.txt" "algorithm: hmac-sha512,"
 
 echo "=== Delete keys"
 yubihsm-shell.exe -p password -a delete-object -i $keyid -t hmac-key; CheckExitStatus -ECode $?
