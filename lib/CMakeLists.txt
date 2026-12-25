@@ -203,6 +203,12 @@ install(FILES ${CMAKE_CURRENT_BINARY_DIR}/yubihsm.pc DESTINATION ${YUBIHSM_INSTA
 add_subdirectory (tests)
 
 add_test(
+  NAME opaque
+  COMMAND test_opaque
+  WORKING_DIRECTORY ${CMAKE_BINARY_DIR}/lib/tests/
+  )
+
+add_test(
   NAME parsing
   COMMAND test_parsing
   WORKING_DIRECTORY ${CMAKE_BINARY_DIR}/lib/tests/

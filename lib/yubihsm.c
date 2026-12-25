@@ -3466,13 +3466,13 @@ yh_rc yh_util_import_opaque(yh_session *session, uint16_t *object_id,
 
   data.algorithm = algorithm;
 
-  if (in_len > sizeof(data.bytes)) {
-    DBG_ERR("Data length must be in [0, %lu]\n",
-            (unsigned long) sizeof(data.bytes));
-    return YHR_INVALID_PARAMETERS;
+  data_len = sizeof(data) - sizeof(data.bytes);
+  if (in_len > YH_MSG_BUF_SIZE - data_len) {
+    DBG_ERR("Data length must be in [0, %zu]", YH_MSG_BUF_SIZE - data_len);
+    return YHR_BUFFER_TOO_SMALL;
   }
 
-  data_len = in_len + sizeof(data) - sizeof(data.bytes);
+  data_len += in_len;
   memcpy(data.bytes, in, in_len);
 
   yh_rc yrc = yh_send_secure_msg(session, YHC_PUT_OPAQUE, data.buf, data_len,

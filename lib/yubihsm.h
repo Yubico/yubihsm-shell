@@ -2252,8 +2252,8 @@ yh_rc yh_util_get_opaque(yh_session *session, uint16_t object_id, uint8_t *out,
  * @param in_len Length of the Opaque object to import
  *
  * @return #YHR_SUCCESS if successful.
- *         #YHR_INVALID_PARAMETERS if input parameters are NULL or
- *<tt>in_len</tt> is too big.
+ *         #YHR_INVALID_PARAMETERS if input parameters are NULL.
+ *         #YHR_BUFFER_TOO_SMALL if <tt>in_len</tt> is too big.
  *         See #yh_rc for other possible errors
  **/
 yh_rc yh_util_import_opaque(yh_session *session, uint16_t *object_id,
@@ -2301,8 +2301,8 @@ yh_rc yh_util_get_opaque_ex(yh_session *session, uint16_t object_id,
  * @param import_len Number of bytes imported
  *
  * @return #YHR_SUCCESS if successful.
- *         #YHR_INVALID_PARAMETERS if input parameters are NULL or
- *<tt>in_len</tt> is too big.
+ *         #YHR_INVALID_PARAMETERS if input parameters are NULL.
+ *         #YHR_BUFFER_TOO_SMALL if <tt>in_len</tt> is too big.
  *         See #yh_rc for other possible errors
  **/
 yh_rc yh_util_import_opaque_ex(yh_session *session, uint16_t *object_id,

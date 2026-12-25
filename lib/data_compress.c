@@ -45,6 +45,7 @@ int compress_data(const uint8_t *data, size_t data_len,
   if (res != Z_STREAM_END) {
     DBG_ERR("Failed to compress data. ZLIB error code: %d (%s)", res,
             zError(res));
+    deflateEnd(&zs);
     return -1;
   }
 
@@ -83,6 +84,7 @@ int decompress_data(uint8_t *compressed_data, size_t compressed_data_len,
   if (res != Z_STREAM_END) {
     DBG_ERR("Failed to decompress data. ZLIB error code: %d (%s)", res,
             zError(res));
+    inflateEnd(&zs);
     return -1;
   }
 
