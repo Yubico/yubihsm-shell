@@ -19,6 +19,11 @@ if(MSVC)
 endif(MSVC)
 
 set (
+  SOURCE_OPAQUE
+  test_opaque.c
+  )
+
+set (
   SOURCE_PARSING
   test_parsing.c
   )
@@ -50,6 +55,8 @@ include_directories (
   ${CMAKE_CURRENT_SOURCE_DIR}/../lib
   )
 
+add_executable (test_opaque ${SOURCE_OPAQUE})
+
 add_executable (test_parsing ${SOURCE_PARSING})
 
 add_executable (test_pbkdf2 ${SOURCE_PBKDF2})
@@ -57,6 +64,11 @@ add_executable (test_pbkdf2 ${SOURCE_PBKDF2})
 add_executable (test_usb_url ${SOURCE_USB_URL})
 
 add_executable (test_util ${SOURCE_UTIL})
+
+target_link_libraries (
+  test_opaque
+  yubihsm
+  )
 
 target_link_libraries (
   test_parsing
